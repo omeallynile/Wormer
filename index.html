@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Shai-Hulud — Dune Frogger</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#1a0e00;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+canvas{display:block;margin:0 auto;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;image-rendering:pixelated;image-rendering:crisp-edges}
+</style>
+</head>
+<body>
+<canvas id="g"></canvas>
+<script>
+"use strict";
+// ── Constants ──
+const COLS=15,ROWS=13,SPR=16;
+const C=document.getElementById("g"),X=C.getContext("2d");
+let W,H,S,OX,OY; // canvas pixel W/H, scale, offsets
+
+// ── Colors (Dune palette) ──
+const COL={
+  sand:"#d4a843",dkSand:"#b8862b",ltSand:"#e8c96a",
+  rock:"#7a6543",dkRock:"#5a4a32",
+  worm:"#c47a2a",wormDk:"#8b5a1e",wormLt:"#e8a040",wormEye:"#3a7bd5",
+  hark:"#2a1a1a",harkRed:"#8b2020",
+  ornith:"#4a4a5a",ornithLt:"#6a6a7a",
+  harvest:"#8a6a20",harvestLt:"#aa8a40",
+  crawler:"#6a5a3a",crawlerLt:"#8a7a5a",
+  spice:"#ff8c00",spiceLt:"#ffaa33",spiceGlow:"#ffcc66",
+  deepSand:"#a07020",vDeepSand:"#704a10",
+  water:"#704a10",// deep sand = death
+  goal:"#1a0e00",goalActive:"#ff6600",
+  white:"#f0e0c0",black:"#1a0e00",red:"#cc3333",green:"#33aa33",
+  blue:"#3a7bd5",gray:"#888"
+};
+
+// ── Resize ──
+function resize(){
+  const vw=window.innerWidth,vh=window.innerHeight;
+  const gw=COLS*SPR,gh=ROWS*SPR;
+  S=Math.floor(Math.min(vw/gw,vh/gh));
+  if(S<1)S=1;
+  W=gw*S;H=gh*S;
+  C.width=W;C.height=H;
+  OX=0;OY=0;
+  X.imageSmoothingEnabled=false;
+}
+window.addEventListener("resize",resize);
+resize();
+
+// ── Pixel drawing helpers ──
+function px(x,y,w,h,c){X.fillStyle=c;X.fillRect(x,y,w,h);}
+function spx(col,row,dx,dy,w,h,c){
+  px((col*SPR+dx)*S,(row*SPR+dy)*S,w*S,h*S,c);
+}
+
+// ── Sprite Definitions (procedural pixel art) ──
+function drawWorm(x,y,frame){
+  const f=frame%2;
+  // body segments
+  px(x+3*S,y+4*S,10*S,8*S,COL.worm);
+  px(x+5*S,y+3*S,6*S,1*S,COL.worm);
+  px(x+5*S,y+12*S,6*S,1*S,COL.worm);
+  // rings
+  px(x+4*S,y+6*S,8*S,1*S,COL.wormDk);
+  px(x+4*S,y+9*S,8*S,1*S,COL.wormDk);
+  // mouth (top)
+  px(x+5*S,y+2*S,6*S,2*S,COL.wormLt);
+  px(x+6*S,y+1*S,4*S,1*S,COL.wormLt);
+  // teeth
+  px(x+5*S,y+(f?1:2)*S,1*S,2*S,COL.white);
+  px(x+7*S,y+(f?1:2)*S,1*S,2*S,COL.white);
+  px(x+9*S,y+(f?1:2)*S,1*S,2*S,COL.white);
+  px(x+10*S,y+(f?1:2)*S,1*S,2*S,COL.white);
+  // crystal teeth (inner blue)
+  px(x+6*S,y+2*S,1*S,1*S,COL.blue);
+  px(x+9*S,y+2*S,1*S,1*S,COL.blue);
+  // highlight
+  px(x+5*S,y+5*S,2*S,1*S,COL.wormLt);
+}
+
+function drawOrnithopter(x,y,dir,frame){
+  const f=frame%2;
+  // fuselage
+  px(x+2*S,y+6*S,12*S,4*S,COL.ornith);
+  px(x+4*S,y+5*S,8*S,1*S,COL.ornith);
+  px(x+4*S,y+10*S,8*S,1*S,COL.ornith);
+  // cockpit
+  px(x+(dir>0?11:1)*S,y+7*S,3*S,2*S,COL.ornithLt);
+  // wings (flap)
+  const wy=f?3:4;
+  px(x+4*S,y+wy*S,8*S,1*S,COL.ornithLt);
+  px(x+3*S,y+(wy-1)*S,10*S,1*S,COL.hark);
+  px(x+4*S,y+(16-wy)*S,8*S,1*S,COL.ornithLt);
+  px(x+3*S,y+(16-wy+1)*S,10*S,1*S,COL.hark);
+  // Harkonnen marking
+  px(x+7*S,y+7*S,2*S,2*S,COL.harkRed);
+}
+
+function drawHarvester(x,y,dir){
+  // main body (wide)
+  px(x+1*S,y+3*S,14*S,10*S,COL.harvest);
+  px(x+2*S,y+2*S,12*S,1*S,COL.harvestLt);
+  px(x+2*S,y+13*S,12*S,1*S,COL.harvestLt);
+  // intake
+  px(x+(dir>0?13:0)*S,y+5*S,3*S,6*S,COL.harvestLt);
+  // treads
+  px(x+2*S,y+3*S,2*S,10*S,COL.hark);
+  px(x+12*S,y+3*S,2*S,10*S,COL.hark);
+  // spice glow
+  px(x+6*S,y+6*S,4*S,4*S,COL.spice);
+  px(x+7*S,y+7*S,2*S,2*S,COL.spiceGlow);
+}
+
+function drawTroopTransport(x,y,dir){
+  // armored box
+  px(x+2*S,y+4*S,12*S,8*S,COL.hark);
+  px(x+3*S,y+3*S,10*S,1*S,COL.harkRed);
+  px(x+3*S,y+12*S,10*S,1*S,COL.harkRed);
+  // gun turret
+  px(x+(dir>0?12:1)*S,y+6*S,3*S,4*S,COL.ornith);
+  // viewport slits
+  px(x+5*S,y+6*S,1*S,2*S,COL.harkRed);
+  px(x+8*S,y+6*S,1*S,2*S,COL.harkRed);
+  px(x+11*S,y+6*S,1*S,2*S,COL.harkRed);
+}
+
+function drawSandcrawler(x,y,len){
+  // platform body
+  for(let i=0;i<len;i++){
+    const bx=x+i*SPR*S;
+    px(bx+1*S,y+3*S,14*S,10*S,COL.crawler);
+    px(bx+2*S,y+2*S,12*S,1*S,COL.crawlerLt);
+    px(bx+2*S,y+13*S,12*S,1*S,COL.crawlerLt);
+    // treads
+    px(bx+1*S,y+11*S,14*S,2*S,COL.dkRock);
+    // spice containers
+    px(bx+5*S,y+5*S,6*S,4*S,COL.harvestLt);
+    px(bx+6*S,y+6*S,4*S,2*S,COL.spice);
+    // connector
+    if(i<len-1){
+      px(bx+14*S,y+6*S,2*S,4*S,COL.dkRock);
+    }
+  }
+}
+
+function drawSpiceBlow(x,y,active,frame){
+  if(active){
+    // filled slot — erupting spice
+    px(x+2*S,y+2*S,12*S,12*S,COL.spice);
+    px(x+4*S,y+1*S,8*S,1*S,COL.spiceGlow);
+    px(x+3*S,y+3*S,10*S,10*S,COL.spiceGlow);
+    // worm icon in slot
+    px(x+5*S,y+5*S,6*S,6*S,COL.worm);
+    px(x+6*S,y+4*S,4*S,1*S,COL.wormLt);
+    px(x+7*S,y+6*S,2*S,2*S,COL.wormDk);
+  } else {
+    // empty slot — dark crater
+    px(x+3*S,y+3*S,10*S,10*S,COL.dkRock);
+    px(x+4*S,y+4*S,8*S,8*S,COL.goal);
+    // shimmer
+    if(frame%60<30){
+      px(x+6*S,y+6*S,4*S,4*S,COL.spice);
+    }
+  }
+}
+
+// ── Game State ──
+const STATE={TITLE:0,PLAYING:1,DEAD:2,WIN:3,GAMEOVER:4,LEVELUP:5};
+let state=STATE.TITLE;
+let lives=3,score=0,level=1,timer=0,maxTimer=1200; // 20 seconds at 60fps
+let frame=0,deathTimer=0,winTimer=0,levelTimer=0;
+let goals=[false,false,false,false,false];
+let playerX=7,playerY=12; // grid coords
+let playerAnim=0;
+let hiScore=0;
+try{hiScore=parseInt(localStorage.getItem("duneFroggerHi"))||0;}catch(e){}
+
+// ── Lane Definitions ──
+// Each lane: {type, entities[], speed, dir, entityWidth, spawnGap}
+let lanes=[];
+
+function buildLanes(){
+  lanes=[];
+  const sp=0.8+level*0.15; // speed multiplier
+  // Row 0: goals
+  lanes[0]={type:"goal"};
+  // Rows 1-5: sand (river) — need platforms to ride
+  lanes[1]={type:"sand",speed:0.6*sp,dir:-1,ew:4,gap:8,entities:[]};
+  lanes[2]={type:"sand",speed:0.9*sp,dir:1,ew:2,gap:6,entities:[],diving:true};
+  lanes[3]={type:"sand",speed:0.7*sp,dir:-1,ew:3,gap:7,entities:[]};
+  lanes[4]={type:"sand",speed:1.0*sp,dir:1,ew:2,gap:5,entities:[]};
+  lanes[5]={type:"sand",speed:0.5*sp,dir:-1,ew:4,gap:9,entities:[]};
+  // Row 6: safe median
+  lanes[6]={type:"safe"};
+  // Rows 7-11: road — dodge vehicles
+  lanes[7]={type:"road",speed:0.7*sp,dir:1,ew:1,gap:5,entities:[], vtype:"transport"};
+  lanes[8]={type:"road",speed:1.3*sp,dir:-1,ew:1,gap:7,entities:[], vtype:"ornithopter"};
+  lanes[9]={type:"road",speed:0.6*sp,dir:1,ew:2,gap:8,entities:[], vtype:"harvester"};
+  lanes[10]={type:"road",speed:1.0*sp,dir:-1,ew:1,gap:5,entities:[], vtype:"ornithopter"};
+  lanes[11]={type:"road",speed:0.8*sp,dir:1,ew:1,gap:4,entities:[], vtype:"transport"};
+  // Row 12: safe start
+  lanes[12]={type:"safe"};
+
+  // Populate initial entities
+  for(let r=1;r<=5;r++) populateLane(r);
+  for(let r=7;r<=11;r++) populateLane(r);
+}
+
+function populateLane(r){
+  const L=lanes[r];
+  L.entities=[];
+  const totalW=COLS+L.ew+L.gap;
+  for(let pos=-L.ew;pos<COLS+L.ew;pos+=L.ew+L.gap){
+    L.entities.push({x:pos,w:L.ew,diveTimer:0,visible:true});
+  }
+}
+
+buildLanes();
+
+// ── Input ──
+let inputQueue=[];
+let touchStartX=0,touchStartY=0,touchId=null;
+const SWIPE_THRESH=20;
+
+function queueMove(dx,dy){
+  if(state===STATE.TITLE){state=STATE.PLAYING;timer=0;return;}
+  if(state===STATE.GAMEOVER){resetGame();return;}
+  if(state===STATE.PLAYING && inputQueue.length<2){
+    inputQueue.push({dx,dy});
+  }
+}
+
+document.addEventListener("keydown",e=>{
+  switch(e.key){
+    case"ArrowUp":case"w":queueMove(0,-1);e.preventDefault();break;
+    case"ArrowDown":case"s":queueMove(0,1);e.preventDefault();break;
+    case"ArrowLeft":case"a":queueMove(-1,0);e.preventDefault();break;
+    case"ArrowRight":case"d":queueMove(1,0);e.preventDefault();break;
+  }
+});
+
+C.addEventListener("touchstart",e=>{
+  e.preventDefault();
+  if(touchId!==null)return;
+  const t=e.changedTouches[0];
+  touchId=t.identifier;
+  touchStartX=t.clientX;
+  touchStartY=t.clientY;
+},{passive:false});
+
+C.addEventListener("touchmove",e=>{e.preventDefault();},{passive:false});
+
+C.addEventListener("touchend",e=>{
+  e.preventDefault();
+  for(let i=0;i<e.changedTouches.length;i++){
+    const t=e.changedTouches[i];
+    if(t.identifier===touchId){
+      const dx=t.clientX-touchStartX;
+      const dy=t.clientY-touchStartY;
+      const adx=Math.abs(dx),ady=Math.abs(dy);
+      if(adx<SWIPE_THRESH && ady<SWIPE_THRESH){
+        // tap = move up
+        queueMove(0,-1);
+      } else if(adx>ady){
+        queueMove(dx>0?1:-1,0);
+      } else {
+        queueMove(0,dy>0?1:-1);
+      }
+      touchId=null;
+      break;
+    }
+  }
+},{passive:false});
+
+// Prevent scrolling
+document.addEventListener("touchmove",e=>{e.preventDefault();},{passive:false});
+
+// ── Game Logic ──
+function resetGame(){
+  state=STATE.TITLE;lives=3;score=0;level=1;
+  goals=[false,false,false,false,false];
+  playerX=7;playerY=12;timer=0;
+  buildLanes();
+}
+
+function killPlayer(){
+  state=STATE.DEAD;deathTimer=60;lives--;
+}
+
+function processMove(){
+  if(inputQueue.length===0)return;
+  const m=inputQueue.shift();
+  const nx=playerX+m.dx;
+  const ny=playerY+m.dy;
+  if(nx<0||nx>=COLS||ny<0||ny>=ROWS)return;
+  // Check goal row
+  if(ny===0){
+    const slot=getGoalSlot(nx);
+    if(slot>=0 && !goals[slot]){
+      goals[slot]=true;
+      score+=100+Math.floor((maxTimer-timer)/10);
+      playerX=7;playerY=12;timer=0;
+      // Check win
+      if(goals.every(g=>g)){
+        score+=500;
+        state=STATE.LEVELUP;levelTimer=120;
+      }
+      return;
+    } else {
+      // Hit the wall between slots
+      return;
+    }
+  }
+  playerX=nx;playerY=ny;
+  playerAnim=10;
+}
+
+function getGoalSlot(col){
+  // 5 slots at positions: 1, 4, 7, 10, 13
+  const slots=[1,4,7,10,13];
+  for(let i=0;i<5;i++){
+    if(col===slots[i])return i;
+  }
+  return -1;
+}
+
+function update(){
+  frame++;
+
+  if(state===STATE.DEAD){
+    deathTimer--;
+    if(deathTimer<=0){
+      if(lives<=0){
+        state=STATE.GAMEOVER;
+        if(score>hiScore){hiScore=score;try{localStorage.setItem("duneFroggerHi",""+hiScore);}catch(e){}}
+      } else {
+        state=STATE.PLAYING;
+        playerX=7;playerY=12;timer=0;
+      }
+    }
+    return;
+  }
+
+  if(state===STATE.LEVELUP){
+    levelTimer--;
+    if(levelTimer<=0){
+      level++;
+      goals=[false,false,false,false,false];
+      playerX=7;playerY=12;timer=0;
+      buildLanes();
+      state=STATE.PLAYING;
+    }
+    return;
+  }
+
+  if(state===STATE.GAMEOVER || state===STATE.TITLE)return;
+
+  // Timer
+  timer++;
+  if(timer>=maxTimer){
+    killPlayer();return;
+  }
+
+  // Process input
+  processMove();
+
+  // Update lanes
+  for(let r=1;r<=11;r++){
+    const L=lanes[r];
+    if(!L||!L.entities)continue;
+    for(let e of L.entities){
+      e.x+=L.speed*L.dir/60*2;
+      // Diving platforms
+      if(L.diving){
+        e.diveTimer++;
+        e.visible=(e.diveTimer%240)<180;
+      }
+    }
+    // Wrap entities
+    for(let e of L.entities){
+      if(L.dir>0 && e.x>COLS+2) e.x=-e.w-2;
+      if(L.dir<0 && e.x<-e.w-2) e.x=COLS+2;
+    }
+  }
+
+  // Player on sand lane — must be on platform
+  if(playerY>=1 && playerY<=5){
+    const L=lanes[playerY];
+    let onPlatform=false;
+    for(let e of L.entities){
+      if(e.visible!==false && playerX>=e.x-0.3 && playerX<e.x+e.w+0.3){
+        onPlatform=true;
+        // Ride the platform
+        playerX+=L.speed*L.dir/60*2;
+        break;
+      }
+    }
+    if(!onPlatform){killPlayer();return;}
+    // Fell off screen
+    if(playerX<-1||playerX>=COLS+1){killPlayer();return;}
+  }
+
+  // Player on road lane — check vehicle collision
+  if(playerY>=7 && playerY<=11){
+    const L=lanes[playerY];
+    for(let e of L.entities){
+      if(playerX>=e.x-0.4 && playerX<e.x+e.w-0.6){
+        killPlayer();return;
+      }
+    }
+  }
+
+  if(playerAnim>0)playerAnim--;
+}
+
+// ── Rendering ──
+function drawBg(){
+  // Row backgrounds
+  for(let r=0;r<ROWS;r++){
+    const y=r*SPR*S;
+    if(r===0){
+      // Goal row
+      px(0,y,W,SPR*S,COL.dkRock);
+      // Slot openings
+      const slots=[1,4,7,10,13];
+      for(let i=0;i<5;i++){
+        drawSpiceBlow(slots[i]*SPR*S,y,goals[i],frame);
+      }
+    } else if(r>=1&&r<=5){
+      // Deep sand (river equivalent)
+      px(0,y,W,SPR*S,COL.vDeepSand);
+      // Sand texture
+      for(let c=0;c<COLS;c++){
+        if((c+r+Math.floor(frame/30))%4===0){
+          px((c*SPR+6)*S,y+6*S,4*S,2*S,COL.deepSand);
+        }
+      }
+    } else if(r===6){
+      // Median — rock outcropping
+      px(0,y,W,SPR*S,COL.rock);
+      for(let c=0;c<COLS;c+=3){
+        px((c*SPR+4)*S,y+4*S,8*S,8*S,COL.dkRock);
+        px((c*SPR+5)*S,y+5*S,6*S,4*S,COL.rock);
+      }
+    } else if(r>=7&&r<=11){
+      // Desert road
+      px(0,y,W,SPR*S,COL.sand);
+      // Track marks
+      px(0,y+7*S,W,2*S,COL.dkSand);
+    } else if(r===12){
+      // Start — Sietch
+      px(0,y,W,SPR*S,COL.rock);
+      px(0,y+2*S,W,12*S,COL.dkRock);
+      // Sietch entrance markers
+      for(let c=2;c<COLS;c+=4){
+        px((c*SPR+6)*S,y+4*S,4*S,8*S,COL.rock);
+      }
+    }
+  }
+}
+
+function drawEntities(){
+  for(let r=1;r<=5;r++){
+    const L=lanes[r];
+    for(let e of L.entities){
+      if(e.visible===false)continue;
+      const ex=Math.round(e.x*SPR*S);
+      const ey=r*SPR*S;
+      drawSandcrawler(ex,ey,e.w);
+    }
+  }
+  for(let r=7;r<=11;r++){
+    const L=lanes[r];
+    for(let e of L.entities){
+      const ex=Math.round(e.x*SPR*S);
+      const ey=r*SPR*S;
+      if(L.vtype==="ornithopter") drawOrnithopter(ex,ey,L.dir,frame);
+      else if(L.vtype==="harvester") drawHarvester(ex,ey,L.dir);
+      else drawTroopTransport(ex,ey,L.dir);
+    }
+  }
+}
+
+function drawPlayer(){
+  if(state===STATE.DEAD){
+    // Death animation — expanding ring
+    const t=60-deathTimer;
+    const cx=(playerX*SPR+8)*S;
+    const cy=(playerY*SPR+8)*S;
+    X.strokeStyle=COL.spice;
+    X.lineWidth=2*S;
+    X.beginPath();
+    X.arc(cx,cy,t*S*0.5,0,Math.PI*2);
+    X.stroke();
+    if(t>10){
+      X.strokeStyle=COL.worm;
+      X.beginPath();
+      X.arc(cx,cy,(t-10)*S*0.5,0,Math.PI*2);
+      X.stroke();
+    }
+    return;
+  }
+  if(state!==STATE.PLAYING&&state!==STATE.LEVELUP)return;
+  const px2=Math.round(playerX*SPR*S);
+  const py=playerY*SPR*S;
+  drawWorm(px2,py,frame);
+}
+
+function drawHUD(){
+  // Lives
+  X.fillStyle=COL.white;
+  X.font=(8*S)+"px monospace";
+  X.textAlign="left";
+  X.fillText("LIVES:"+lives,4*S,H-4*S);
+  // Score
+  X.textAlign="center";
+  X.fillText(""+score,W/2,H-4*S);
+  // Level
+  X.textAlign="right";
+  X.fillText("LV"+level,W-4*S,H-4*S);
+  // Timer bar
+  const tw=W-8*S;
+  const tf=1-timer/maxTimer;
+  px(4*S,H-14*S,tw,4*S,COL.hark);
+  const tc=tf>0.3?COL.spice:COL.red;
+  px(4*S,H-14*S,Math.floor(tw*tf),4*S,tc);
+  // "SPICE EXPOSURE" label
+  X.fillStyle=COL.white;
+  X.font=(5*S)+"px monospace";
+  X.textAlign="center";
+  X.fillText("SPICE EXPOSURE",W/2,H-16*S);
+}
+
+function drawTitle(){
+  X.fillStyle=COL.black;
+  X.fillRect(0,0,W,H);
+  // Sand dune bg
+  for(let i=0;i<W;i+=S*2){
+    const h=Math.sin(i*0.01)*20*S+40*S;
+    px(i,H-h,2*S,h,COL.dkSand);
+  }
+
+  X.fillStyle=COL.spice;
+  X.font="bold "+(14*S)+"px monospace";
+  X.textAlign="center";
+  X.fillText("SHAI-HULUD",W/2,H*0.25);
+
+  X.fillStyle=COL.worm;
+  X.font=(8*S)+"px monospace";
+  X.fillText("~ DUNE FROGGER ~",W/2,H*0.35);
+
+  // Draw a big worm
+  const wx=W/2-8*SPR*S/2;
+  const wy=H*0.4;
+  for(let i=0;i<5;i++){
+    const ox=Math.sin((frame+i*15)*0.05)*10*S;
+    px(wx+i*12*S+ox,wy+i*4*S,14*S,12*S,COL.worm);
+    px(wx+i*12*S+2*S+ox,wy+i*4*S+2*S,10*S,3*S,COL.wormDk);
+  }
+  // Mouth
+  px(wx-4*S,wy-8*S,16*S,12*S,COL.wormLt);
+  px(wx-2*S,wy-12*S,12*S,4*S,COL.wormLt);
+  px(wx-1*S,wy-14*S,4*S,3*S,COL.white);
+  px(wx+6*S,wy-14*S,4*S,3*S,COL.white);
+
+  X.fillStyle=COL.ltSand;
+  X.font=(6*S)+"px monospace";
+  if(frame%80<60){
+    X.fillText("SWIPE OR TAP TO START",W/2,H*0.82);
+  }
+
+  X.fillStyle=COL.gray;
+  X.font=(5*S)+"px monospace";
+  X.fillText("HI-SCORE: "+hiScore,W/2,H*0.9);
+
+  // Instructions
+  X.fillStyle=COL.sand;
+  X.font=(4*S)+"px monospace";
+  X.fillText("TAP=UP  SWIPE=MOVE",W/2,H*0.75);
+}
+
+function drawGameOver(){
+  px(W*0.1,H*0.3,W*0.8,H*0.35,COL.black);
+  px(W*0.1+2*S,H*0.3+2*S,W*0.8-4*S,H*0.35-4*S,COL.dkRock);
+
+  X.fillStyle=COL.harkRed;
+  X.font="bold "+(12*S)+"px monospace";
+  X.textAlign="center";
+  X.fillText("GAME OVER",W/2,H*0.42);
+
+  X.fillStyle=COL.spice;
+  X.font=(8*S)+"px monospace";
+  X.fillText("SCORE: "+score,W/2,H*0.52);
+
+  if(score>=hiScore){
+    X.fillStyle=COL.spiceGlow;
+    X.font=(6*S)+"px monospace";
+    X.fillText("NEW HIGH SCORE!",W/2,H*0.58);
+  }
+
+  X.fillStyle=COL.ltSand;
+  X.font=(5*S)+"px monospace";
+  if(frame%80<60){
+    X.fillText("TAP TO CONTINUE",W/2,H*0.63);
+  }
+}
+
+function drawLevelUp(){
+  px(W*0.15,H*0.35,W*0.7,H*0.2,COL.black);
+  px(W*0.15+2*S,H*0.35+2*S,W*0.7-4*S,H*0.2-4*S,COL.vDeepSand);
+
+  X.fillStyle=COL.spiceGlow;
+  X.font="bold "+(10*S)+"px monospace";
+  X.textAlign="center";
+  X.fillText("THE SPICE FLOWS!",W/2,H*0.43);
+
+  X.fillStyle=COL.white;
+  X.font=(7*S)+"px monospace";
+  X.fillText("LEVEL "+(level+1),W/2,H*0.51);
+}
+
+function render(){
+  X.clearRect(0,0,W,H);
+
+  if(state===STATE.TITLE){
+    drawTitle();
+    return;
+  }
+
+  if(state===STATE.GAMEOVER){
+    drawBg();drawEntities();drawHUD();drawGameOver();
+    return;
+  }
+
+  drawBg();
+  drawEntities();
+  drawPlayer();
+  drawHUD();
+
+  if(state===STATE.LEVELUP) drawLevelUp();
+}
+
+// ── Main Loop ──
+function gameLoop(){
+  update();
+  render();
+  requestAnimationFrame(gameLoop);
+}
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
