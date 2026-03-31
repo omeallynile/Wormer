@@ -8,8 +8,7 @@
 <title>Shai-Hulud — Dune Frogger</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-html,body{width:100%;height:100%;overflow:hidden;background:#1a0e00;
-  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+html,body{width:100%;height:100%;overflow:hidden;background:#1a0e00}
 canvas{display:block;margin:0 auto;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;image-rendering:pixelated;image-rendering:crisp-edges}
 </style>
 </head>
@@ -41,12 +40,16 @@ const COL={
 
 // ── Resize ──
 function resize(){
+  const dpr=window.devicePixelRatio||1;
   const vw=window.innerWidth,vh=window.innerHeight;
   const gw=COLS*SPR,gh=ROWS*SPR;
   S=Math.floor(Math.min(vw/gw,vh/gh));
   if(S<1)S=1;
   W=gw*S;H=gh*S;
-  C.width=W;C.height=H;
+  C.style.width=W+"px";
+  C.style.height=H+"px";
+  C.width=W*dpr;C.height=H*dpr;
+  X.setTransform(dpr,0,0,dpr,0,0);
   OX=0;OY=0;
   X.imageSmoothingEnabled=false;
 }
@@ -277,9 +280,6 @@ C.addEventListener("touchend",e=>{
     }
   }
 },{passive:false});
-
-// Prevent scrolling
-document.addEventListener("touchmove",e=>{e.preventDefault();},{passive:false});
 
 // ── Game Logic ──
 function resetGame(){
